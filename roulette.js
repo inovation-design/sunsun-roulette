@@ -2,6 +2,7 @@ import {
   observeSharedAccount, signInToSharedAccount, observeSharedBalance,
   recordSharedAward,
 } from './shared-wallet.js';
+import { connectRouletteOnline } from './roulette-online.js';
 
 const $ = (id) => document.getElementById(id);
 const RED = new Set([1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36]);
@@ -11,6 +12,8 @@ let stopBalance;
 let wheelAngle = 0;
 let audioEnabled = true, audioContext = null, lastTick = -1, lastTickAt = -Infinity;
 let pendingRound = null;
+let onlineClient = null, onlineClientPromise = null, onlineRoom = null;
+const handledRoomRounds = new Set();
 const recentResults = [];
 const pocketHighlights = new Map();
 const POCKET_ORDER = [0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26];
@@ -78,9 +81,14 @@ function renderBets() {
     ? `${bets.map((bet) => `${bet.label} ${yen(bet.amount)}`).join(' ／ ')}　<strong>BET TOTAL ${yen(sum)}</strong>`
     : '賭けはまだありません';
   renderWheelHighlights();
-  $('spin').disabled = spinning || !account || balance === null || (!pendingRound && (!bets.length || sum > balance));
-  $('spin').textContent = spinning ? 'THE WHEEL IS TURNING…' : pendingRound ? 'RETRY SETTLEMENT' : 'SPIN THE WHEEL';
-  $('clear').disabled = spinning || Boolean(pendingRound);
+  const inRoom = onlineRoom && onlineRoom.phase !== 'closed';
+  const roomRoundId = Number(onlineRoom?.round?.id) || 0;
+  const roomReadyStake = Object.values(onlineRoom?.bets || {}).reduce((total, entry) => total + (entry.roundId === roomRoundId ? Number(entry.total) || 0 : 0), 0);
+  const isHost = inRoom && onlineRoom.hostUid === onlineClient?.uid;
+  const roomCanSpin = isHost && onlineRoom.phase === 'waiting' && roomReadyStake > 0;
+  $('spin').disabled = spinning || !account || balance === null || (!pendingRound && (inRoom ? !roomCanSpin : (!bets.length || sum > balance)));
+  $('spin').textContent = spinning ? 'THE WHEEL IS TURNING…' : pendingRound ? 'RETRY SETTLEMENT' : inRoom ? (onlineRoom.phase === 'spinning' ? 'ROOM SPINNING…' : isHost ? 'SPIN FOR THE ROOM' : 'WAITING FOR DEALER') : 'SPIN THE WHEEL';
+  $('clear').disabled = spinning || Boolean(pendingRound) || (inRoom && onlineRoom.phase !== 'waiting');
 }
 
 function playTick(strength = 1) {
@@ -99,18 +107,169 @@ function playTick(strength = 1) {
 
 function wait(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
 
-function animateWheel(number) {
+function roomMessage(message, kind = '') {
+  const status = $('room-status');
+  status.textContent = message;
+  status.className = `room-status ${kind}`.trim();
+}
+
+function roomEntryBets(entry) {
+  const items = entry?.items || [];
+  return (Array.isArray(items) ? items : Object.values(items)).map((bet) => ({
+    type: bet.type, label: bet.label || (bet.number === undefined ? bet.type : `数字 ${bet.number}`),
+    number: bet.number === undefined ? null : Number(bet.number), amount: Number(bet.amount) || 0,
+  }));
+}
+
+function renderRoomUI() {
+  const room = onlineRoom, members = Object.values(room?.members || {});
+  $('room-open').textContent = room ? `ROOM ${members.length}/8` : 'ROOM';
+  $('room-lobby-actions').hidden = Boolean(room);
+  $('room-active').hidden = !room;
+  if (!room) return;
+  const code = onlineClient?.roomCode || '';
+  $('room-code').textContent = code || '--------';
+  const isHost = room.hostUid === onlineClient?.uid;
+  const phaseText = room.phase === 'waiting' ? 'ベット受付中' : room.phase === 'spinning' ? 'ルーレット回転中' : 'ルーム終了';
+  $('room-phase').textContent = `${phaseText} · ${isHost ? 'あなたがディーラー' : 'ディーラーが開始します'}`;
+  const roundId = Number(room.round?.id) || 0;
+  const betRoundId = room.phase === 'spinning' ? roundId - 1 : roundId;
+  const membersList = $('room-members');
+  membersList.replaceChildren(...Object.entries(room.members || {}).map(([uid, member]) => {
+    const item = document.createElement('li'); item.className = 'room-member';
+    const name = document.createElement('strong');
+    name.textContent = `${member.name || 'プレイヤー'}${uid === room.hostUid ? ' · DEALER' : ''}${uid === onlineClient?.uid ? ' · YOU' : ''}`;
+    const detail = document.createElement('small');
+    const wager = room.bets?.[uid];
+    const picks = wager?.roundId === betRoundId ? roomEntryBets(wager) : [];
+    detail.textContent = !member.online ? '切断中' : picks.length ? `${picks.map((bet) => bet.label).join(' · ')} ／ ${yen(wager.total)}` : 'ベット待ち';
+    item.append(name, detail); return item;
+  }));
+  const total = Object.values(room.bets || {}).reduce((sum, entry) => sum + (entry.roundId === (room.phase === 'spinning' ? roundId - 1 : roundId) ? Number(entry.total) || 0 : 0), 0);
+  $('room-total').textContent = `今回の合計ベット　${yen(total)}`;
+  $('room-leave').disabled = room.phase === 'spinning';
+  renderBets();
+}
+
+async function getOnlineClient() {
+  if (!account) throw new Error('先に共通アカウントへログインしてください。');
+  if (onlineClient) return onlineClient;
+  if (!onlineClientPromise) onlineClientPromise = connectRouletteOnline();
+  try { onlineClient = await onlineClientPromise; return onlineClient; }
+  catch (error) { onlineClientPromise = null; throw error; }
+}
+
+function onRoomSnapshot(room) {
+  onlineRoom = room;
+  const mine = room.bets?.[onlineClient?.uid];
+  if (!spinning && !pendingRound) bets = roomEntryBets(mine);
+  renderRoomUI();
+  const round = room.round;
+  if (!round?.id) return;
+  const hasUnsettledPersonalBets = mine && mine.roundId < round.id && roomEntryBets(mine).length > 0;
+  if (round.status === 'spinning' || (round.status === 'settled' && hasUnsettledPersonalBets)) {
+    const key = `${onlineClient.roomCode}:${round.id}`;
+    if (!handledRoomRounds.has(key)) {
+      handledRoomRounds.add(key);
+      processRoomRound(round, room).catch((error) => {
+        spinning = false; $('status').textContent = error.message || 'ルームのスピンを再生できませんでした。'; renderBets();
+      });
+    }
+  }
+}
+
+async function processRoomRound(round, roomAtStart) {
+  const code = onlineClient.roomCode, uid = onlineClient.uid;
+  const memberBets = roomAtStart.bets?.[uid];
+  const playerBets = memberBets && memberBets.roundId === round.id - 1 ? roomEntryBets(memberBets) : [];
+  const stake = playerBets.reduce((sum, bet) => sum + bet.amount, 0);
+  const winning = playerBets.filter((bet) => wins(bet, round.number));
+  const payout = winning.reduce((sum, bet) => sum + payoutFor(bet), 0);
+  const net = payout - stake;
+  const color = round.color;
+  spinning = true; renderBets();
+  $('status').textContent = 'ルーム全員のホイールを同期しています…';
+  $('result-line').textContent = '同じ出目を全員で見届けます…';
+  $('wheel-result').classList.remove('show'); $('wheel-result').setAttribute('aria-hidden', 'true');
+  $('result').textContent = '?'; $('result-color').textContent = 'THE ROOM WHEEL IS TURNING';
+  await animateWheel(round.number, { startAngle: round.startAngle, startedAt: round.startedAt, duration: round.duration });
+  playTick(1.8); await wait(350);
+  $('result').textContent = String(round.number);
+  $('result-color').textContent = color === 'red' ? 'RED · 赤' : color === 'black' ? 'BLACK · 黒' : 'ZERO · 緑';
+  $('result-plaque').className = `result-plaque ${color}`;
+  $('wheel-result').classList.add('show'); $('wheel-result').setAttribute('aria-hidden', 'false');
+  $('result-line').textContent = playerBets.length ? (winning.length ? `${winning.map((bet) => bet.label).join('・')} 的中！` : 'あなたのベットは今回は外れです') : 'ルームの出目が確定しました';
+
+  if (roomAtStart.hostUid === uid) await onlineClient.finishSpin(round.id);
+  const deadline = Date.now() + 6000;
+  while (onlineRoom?.round?.id === round.id && onlineRoom.phase !== 'waiting' && Date.now() < deadline) await wait(100);
+  if (stake > 0 && account) {
+    pendingRound = {
+      roundId: `roulette_room_${code}_${round.id}`, number: round.number, color, stake, payout, net,
+      winningLabels: winning.map((bet) => bet.label),
+      transaction: { action: 'room_spin', roomCode: code, roundId: round.id, number: round.number, color, stake, payout, net, bets: playerBets.map(({ type, number, amount }) => ({ type, number, amount })) },
+    };
+    await settlePendingRound();
+    if (pendingRound) $('spin').textContent = 'RETRY SETTLEMENT';
+  } else {
+    recentResults.unshift({ number: round.number, color }); recentResults.splice(10); renderHistory();
+    $('status').textContent = 'ルームの結果を同期しました。';
+  }
+  spinning = false; renderRoomUI();
+}
+
+async function openRoom() {
+  const dialog = $('room-dialog');
+  if (!dialog.open) dialog.showModal();
+  if (!account) roomMessage('ルーム参加には共通アカウントへのログインが必要です。', 'error');
+  const code = new URLSearchParams(location.search).get('room');
+  if (code) $('room-code-input').value = code.toUpperCase();
+}
+
+async function createRoom() {
+  try {
+    roomMessage('専用の通信ルームに接続しています…');
+    $('room-create').disabled = $('room-join').disabled = true;
+    const client = await getOnlineClient();
+    await client.createRoom(account.displayName || 'プレイヤー', onRoomSnapshot, (error) => roomMessage(error.message, 'error'));
+    roomMessage('ルームを作成しました。コードを友だちに共有してください。', 'success');
+    renderRoomUI();
+  } catch (error) { roomMessage(error.message || 'ルームを作成できませんでした。', 'error'); }
+  finally { $('room-create').disabled = $('room-join').disabled = false; }
+}
+
+async function joinRoom() {
+  try {
+    roomMessage('ルームを確認しています…');
+    $('room-create').disabled = $('room-join').disabled = true;
+    const client = await getOnlineClient();
+    await client.joinRoom($('room-code-input').value, account.displayName || 'プレイヤー', onRoomSnapshot, (error) => roomMessage(error.message, 'error'));
+    roomMessage('ルームに参加しました。ベットを置いてお待ちください。', 'success');
+    renderRoomUI();
+  } catch (error) { roomMessage(error.message || 'ルームに参加できませんでした。', 'error'); }
+  finally { $('room-create').disabled = $('room-join').disabled = false; }
+}
+
+async function leaveRoom() {
+  try { if (onlineClient) await onlineClient.leaveRoom(); onlineRoom = null; bets = []; renderRoomUI(); roomMessage('ルームを退出しました。'); }
+  catch (error) { roomMessage(error.message || '退出できませんでした。', 'error'); }
+}
+
+function animateWheel(number, options = {}) {
   return new Promise((resolve) => {
     const wheel = $('wheel'), orbit = $('ball-orbit');
     const step = 360 / 37;
     const target = ((360 - (POCKET_ORDER.indexOf(number) + 0.5) * step) % 360 + 360) % 360;
-    const delta = (target - ((wheelAngle % 360 + 360) % 360) + 360) % 360;
-    const startWheel = wheelAngle, endWheel = wheelAngle + 360 * 7 + delta;
-    const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1200 : 14000;
-    const start = performance.now(), orbitTurns = 4, ballStartAngle = -35;
+    const startWheel = Number.isFinite(options.startAngle) ? options.startAngle : wheelAngle;
+    const delta = (target - ((startWheel % 360 + 360) % 360) + 360) % 360;
+    const endWheel = startWheel + 360 * 7 + delta;
+    const duration = options.duration ?? (matchMedia('(prefers-reduced-motion: reduce)').matches ? 1200 : 14000);
+    const wallStart = options.startedAt ?? Date.now();
+    const start = performance.now() - Math.max(0, Date.now() - wallStart), orbitTurns = 4, ballStartAngle = -35;
     const ballTravel = 360 * orbitTurns + ballStartAngle;
     orbit.style.transition = 'none'; orbit.style.inset = '11%'; orbit.style.transform = `rotate(${ballStartAngle}deg)`;
     wheel.style.transition = 'none'; wheel.style.transform = `rotate(${startWheel}deg)`;
+    wheelAngle = startWheel;
     void wheel.offsetWidth;
     lastTick = -1; lastTickAt = -Infinity;
     const frame = (now) => {
@@ -148,25 +307,33 @@ async function settlePendingRound() {
   if (!round) return;
   try {
     await recordSharedAward(account.uid, round.roundId, round.net, 'roulette', round.transaction);
-    if (!round.net) $('status').textContent = '±0円　残高は変わりません。';
-    else $('status').textContent = `${round.net > 0 ? '払戻し' : '今回の収支'} ${round.net > 0 ? '+' : ''}${yen(round.net)}　（賭け ${yen(round.stake)} / 払戻し ${yen(round.payout)}）`;
-    $('result-line').textContent = round.winningLabels.length ? `${round.winningLabels.join('・')} 的中！` : '今回は外れです';
-    recentResults.unshift({ number: round.number, color: round.color }); recentResults.splice(10); renderHistory();
-    bets = []; pendingRound = null;
   } catch (error) {
     $('status').textContent = `決済を記録できませんでした。同じ結果のまま再試行できます: ${error.message}`;
     $('result-line').textContent = `${round.number} ${round.color === 'red' ? '赤' : round.color === 'black' ? '黒' : '緑'} · 決済待ち`;
+    return;
   }
+  if (!round.net) $('status').textContent = '±0円　残高は変わりません。';
+  else $('status').textContent = `${round.net > 0 ? '払戻し' : '今回の収支'} ${round.net > 0 ? '+' : ''}${yen(round.net)}　（賭け ${yen(round.stake)} / 払戻し ${yen(round.payout)}）`;
+  $('result-line').textContent = round.winningLabels.length ? `${round.winningLabels.join('・')} 的中！` : '今回は外れです';
+  recentResults.unshift({ number: round.number, color: round.color }); recentResults.splice(10); renderHistory();
+  bets = []; pendingRound = null;
+  if (onlineClient?.roomCode && onlineRoom?.phase === 'waiting') {
+    try { await onlineClient.setBets([]); }
+    catch (error) { roomMessage(`精算済みですが、ベット表示の同期に失敗しました: ${error.message}`, 'error'); }
+  }
+  renderBets();
 }
 
 function addBet(type, label, number = null) {
   if (spinning || pendingRound) return;
+  if (onlineRoom && onlineRoom.phase !== 'waiting') { $('status').textContent = 'ルームが次のベットを受け付けるまでお待ちください。'; return; }
   const total = bets.reduce((sum, bet) => sum + bet.amount, 0);
   if (total + selectedAmount > 5000) { $('status').textContent = '1回の合計ベット上限は5,000円です。'; return; }
   if (balance !== null && total + selectedAmount > balance) { $('status').textContent = '共通残高が足りません。'; return; }
   bets.push({ type, label, number, amount: selectedAmount });
   $('status').textContent = '';
   renderBets();
+  if (onlineClient?.roomCode) onlineClient.setBets(bets).catch((error) => { $('status').textContent = `ベットをルームに同期できませんでした: ${error.message}`; });
 }
 
 function wins(bet, number) {
@@ -196,6 +363,22 @@ async function spin() {
     spinning = true; renderBets();
     await settlePendingRound();
     spinning = false; renderBets();
+    return;
+  }
+  if (onlineRoom && onlineRoom.phase !== 'closed') {
+    const roomRoundId = Number(onlineRoom.round?.id) || 0;
+    const roomTotal = Object.values(onlineRoom.bets || {}).reduce((total, entry) => total + (entry.roundId === roomRoundId ? Number(entry.total) || 0 : 0), 0);
+    if (onlineRoom.hostUid !== onlineClient?.uid || onlineRoom.phase !== 'waiting' || roomTotal <= 0) return;
+    spinning = true; renderBets();
+    const result = new Uint32Array(1), rejectionLimit = Math.floor(0x100000000 / 37) * 37;
+    do { crypto.getRandomValues(result); } while (result[0] >= rejectionLimit);
+    const number = result[0] % 37, color = number === 0 ? 'green' : RED.has(number) ? 'red' : 'black';
+    try {
+      await onlineClient.startSpin({ number, color, startAngle: wheelAngle, duration: 14000 });
+      $('status').textContent = 'ルーム全員にスピンを配信しています…';
+    } catch (error) {
+      spinning = false; $('status').textContent = error.message || 'ルームを開始できませんでした。'; renderBets();
+    }
     return;
   }
   if (!bets.length) return;
@@ -269,6 +452,25 @@ $('sound-toggle').addEventListener('click', () => {
   $('sound-toggle').textContent = audioEnabled ? '♫' : '♪̸';
 });
 document.querySelectorAll('[data-bet]').forEach((button) => button.addEventListener('click', () => addBet(button.dataset.bet, button.dataset.number === undefined ? button.textContent.trim() : `数字 ${button.dataset.number}`, button.dataset.number === undefined ? null : Number(button.dataset.number))));
-$('clear').addEventListener('click', () => { if (!spinning && !pendingRound) { bets = []; renderBets(); } });
+$('clear').addEventListener('click', () => {
+  if (!spinning && !pendingRound) {
+    bets = []; renderBets();
+    if (onlineClient?.roomCode) onlineClient.setBets([]).catch((error) => { $('status').textContent = `ベットを消去できませんでした: ${error.message}`; });
+  }
+});
 $('spin').addEventListener('click', spin);
+$('room-open').addEventListener('click', openRoom);
+$('room-close').addEventListener('click', () => $('room-dialog').close());
+$('room-create').addEventListener('click', createRoom);
+$('room-join').addEventListener('click', joinRoom);
+$('room-code-input').addEventListener('input', (event) => { event.currentTarget.value = event.currentTarget.value.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, '').slice(0, 8); });
+$('room-code-input').addEventListener('keydown', (event) => { if (event.key === 'Enter') joinRoom(); });
+$('room-copy').addEventListener('click', async () => {
+  if (!onlineClient?.roomCode) return;
+  const invite = `${location.origin}${location.pathname}?room=${onlineClient.roomCode}`;
+  try { await navigator.clipboard.writeText(invite); roomMessage('招待リンクをコピーしました。', 'success'); }
+  catch { $('room-code-input').value = onlineClient.roomCode; roomMessage('コードを共有してください。クリップボードを利用できませんでした。', 'error'); }
+});
+$('room-leave').addEventListener('click', leaveRoom);
+renderRoomUI();
 renderBets();

@@ -1,0 +1,64 @@
+{
+  "rules": {
+    "rouletteRooms": {
+      "$roomCode": {
+        ".read": "auth != null",
+        ".write": "auth != null && !data.exists() && newData.child('hostUid').val() == auth.uid && newData.child('phase').val() == 'waiting' && newData.child('members').hasChild(auth.uid)",
+        ".validate": "newData.hasChildren(['hostUid', 'phase', 'createdAt', 'members'])",
+        "hostUid": {
+          ".write": "auth != null && ((data.val() == auth.uid) || (root.child('rouletteRooms').child($roomCode).child('phase').val() == 'waiting' && root.child('rouletteRooms').child($roomCode).child('members').child(data.val()).child('online').val() == false && root.child('rouletteRooms').child($roomCode).child('members').child(auth.uid).child('online').val() == true && newData.val() == auth.uid))",
+          ".validate": "newData.isString() && (newData.val() == auth.uid || newData.val() == data.val())"
+        },
+        "phase": {
+          ".write": "auth != null && auth.uid == root.child('rouletteRooms').child($roomCode).child('hostUid').val() && ((data.val() == 'waiting' && newData.val() == 'spinning' && newData.parent().child('round').child('status').val() == 'spinning') || (data.val() == 'spinning' && newData.val() == 'waiting' && newData.parent().child('round').child('status').val() == 'settled') || newData.val() == 'closed')",
+          ".validate": "newData.val() == 'waiting' || newData.val() == 'spinning' || newData.val() == 'closed'"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "members": {
+          "$uid": {
+            ".write": "auth != null && auth.uid == $uid && ((!data.exists() && root.child('rouletteRooms').child($roomCode).child('phase').val() == 'waiting') || data.exists())",
+            ".validate": "newData.hasChildren(['name', 'joinedAt', 'online'])",
+            "name": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 24" },
+            "joinedAt": { ".validate": "newData.isNumber()" },
+            "online": { ".validate": "newData.isBoolean()" },
+            "$other": { ".validate": false }
+          }
+        },
+        "bets": {
+          "$uid": {
+            ".write": "auth != null && auth.uid == $uid && root.child('rouletteRooms').child($roomCode).child('members').child($uid).exists() && root.child('rouletteRooms').child($roomCode).child('phase').val() == 'waiting'",
+            ".validate": "newData.hasChildren(['total', 'roundId']) && newData.child('total').isNumber() && newData.child('total').val() >= 0 && newData.child('total').val() <= 5000 && newData.child('roundId').isNumber() && newData.child('roundId').val() >= 0 && (newData.child('total').val() == 0 || newData.hasChild('items'))",
+            "total": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 5000" },
+            "roundId": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+            "items": {
+              "$betId": {
+                ".validate": "newData.hasChildren(['type', 'amount']) && newData.child('amount').isNumber() && newData.child('amount').val() >= 10 && newData.child('amount').val() <= 5000 && (newData.child('type').val() == 'number' || newData.child('type').val() == 'red' || newData.child('type').val() == 'black' || newData.child('type').val() == 'odd' || newData.child('type').val() == 'even' || newData.child('type').val() == 'low' || newData.child('type').val() == 'high' || newData.child('type').val() == 'dozen1' || newData.child('type').val() == 'dozen2' || newData.child('type').val() == 'dozen3')",
+                "type": { ".validate": "newData.isString()" },
+                "amount": { ".validate": "newData.isNumber() && newData.val() >= 10 && newData.val() <= 5000" },
+                "number": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 36" },
+                "label": { ".validate": "newData.isString() && newData.val().length <= 24" },
+                "$other": { ".validate": false }
+              }
+            },
+            "$other": { ".validate": false }
+          }
+        },
+        "round": {
+          ".write": "auth != null && auth.uid == root.child('rouletteRooms').child($roomCode).child('hostUid').val() && ((newData.child('status').val() == 'spinning' && root.child('rouletteRooms').child($roomCode).child('phase').val() == 'waiting' && newData.child('id').isNumber() && ((!data.exists() && newData.child('id').val() == 1) || (data.exists() && newData.child('id').val() > data.child('id').val()))) || (newData.child('status').val() == 'settled' && data.child('status').val() == 'spinning' && newData.child('id').val() == data.child('id').val()))",
+          ".validate": "newData.hasChildren(['id', 'number', 'color', 'startedAt', 'duration', 'startAngle', 'status'])",
+          "id": { ".validate": "newData.isNumber() && newData.val() >= 1" },
+          "number": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 36" },
+          "color": { ".validate": "newData.val() == 'red' || newData.val() == 'black' || newData.val() == 'green'" },
+          "startedAt": { ".validate": "newData.isNumber()" },
+          "duration": { ".validate": "newData.isNumber() && newData.val() == 14000" },
+          "startAngle": { ".validate": "newData.isNumber() && newData.val() > -100000000 && newData.val() < 100000000" },
+          "status": { ".validate": "newData.val() == 'spinning' || newData.val() == 'settled'" },
+          "$other": { ".validate": false }
+        },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}
