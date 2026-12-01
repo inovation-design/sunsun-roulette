@@ -100,8 +100,9 @@ function animateWheel(number) {
       const eased = 1 - Math.pow(1 - t, 4.2);
       const angle = startWheel + (endWheel - startWheel) * eased;
       wheel.style.transform = `rotate(${angle}deg)`;
-      const ballT = Math.min(1, Math.max(0, (t - 0.12) / 0.88));
-      const ballEased = 1 - Math.pow(1 - ballT, 3.3);
+      // Start the ball on the same first frame as the wheel; there is no launch delay.
+      const ballT = t;
+      const ballEased = 1 - Math.pow(1 - ballT, 2.8);
       orbit.style.transform = `rotate(${-360 * orbitTurns * ballEased}deg)`;
       orbit.style.inset = `${11 + Math.max(0, (ballT - 0.68) / 0.32) * 6}%`;
       const tick = Math.floor((angle - startWheel) / step);
