@@ -1,6 +1,6 @@
 import {
   observeSharedAccount, signInToSharedAccount, observeSharedBalance,
-  recordSharedAward, mountEmailAuthControls,
+  recordSharedAward,
 } from './shared-wallet.js';
 
 const $ = (id) => document.getElementById(id);
@@ -9,7 +9,7 @@ const yen = (amount) => `${Math.round(amount).toLocaleString('ja-JP')}円`;
 let balance = null, account = null, selectedAmount = 10, bets = [], spinning = false;
 let stopBalance;
 let wheelAngle = 0;
-let audioEnabled = true, audioContext = null, lastTick = -1;
+let audioEnabled = true, audioContext = null, lastTick = -1, lastTickAt = -Infinity;
 let pendingRound = null;
 const recentResults = [];
 const POCKET_ORDER = [0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26];
@@ -36,10 +36,10 @@ function buildWheel() {
     const label=document.createElementNS('http://www.w3.org/2000/svg','text');
     label.setAttribute('x',tx);label.setAttribute('y',ty);label.setAttribute('fill','#f1e6ca');label.setAttribute('font-size','12');label.setAttribute('font-family','Cinzel,serif');label.setAttribute('font-weight','700');label.setAttribute('text-anchor','middle');label.setAttribute('dominant-baseline','middle');label.setAttribute('transform',`rotate(${start+step/2} ${tx} ${ty})`);label.textContent=String(number);group.append(label);
   });
-  // European table layout: twelve columns, with the three standard rows stacked.
+  // European table layout: 3, 2, 1 descend vertically in each of twelve columns.
   for (let row = 1; row <= 3; row++) {
     for (let column = 0; column < 12; column++) {
-      const number = column * 3 + row;
+      const number = column * 3 + (4 - row);
       const cell = document.createElement('button');
       cell.type = 'button'; cell.className = `number-cell ${RED.has(number) ? 'red' : 'black'}`;
       cell.dataset.bet = 'number'; cell.dataset.number = String(number);
@@ -88,12 +88,12 @@ function animateWheel(number) {
     const target = ((360 - (POCKET_ORDER.indexOf(number) + 0.5) * step) % 360 + 360) % 360;
     const delta = (target - ((wheelAngle % 360 + 360) % 360) + 360) % 360;
     const startWheel = wheelAngle, endWheel = wheelAngle + 360 * 7 + delta;
-    const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1200 : 9500;
-    const start = performance.now(), orbitTurns = 8;
-    orbit.style.transition = 'none'; orbit.style.inset = '0'; orbit.style.transform = 'rotate(0deg)';
+    const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1200 : 14000;
+    const start = performance.now(), orbitTurns = 4;
+    orbit.style.transition = 'none'; orbit.style.inset = '11%'; orbit.style.transform = 'rotate(0deg)';
     wheel.style.transition = 'none'; wheel.style.transform = `rotate(${startWheel}deg)`;
     void wheel.offsetWidth;
-    lastTick = -1;
+    lastTick = -1; lastTickAt = -Infinity;
     const frame = (now) => {
       const t = Math.min(1, (now - start) / duration);
       // Quintic easing gives a long, visible coast and a decisive final settle.
@@ -103,10 +103,11 @@ function animateWheel(number) {
       const ballT = Math.min(1, Math.max(0, (t - 0.12) / 0.88));
       const ballEased = 1 - Math.pow(1 - ballT, 3.3);
       orbit.style.transform = `rotate(${-360 * orbitTurns * ballEased}deg)`;
-      orbit.style.inset = `${Math.max(0, (ballT - 0.68) / 0.32) * 15}%`;
+      orbit.style.inset = `${11 + Math.max(0, (ballT - 0.68) / 0.32) * 6}%`;
       const tick = Math.floor((angle - startWheel) / step);
-      if (tick !== lastTick && t < 0.985) {
+      if (tick !== lastTick && t < 0.985 && now - lastTickAt >= 65) {
         lastTick = tick;
+        lastTickAt = now;
         const slow = Math.max(0.2, 1 - t * 0.8);
         playTick(slow);
       }
@@ -114,7 +115,7 @@ function animateWheel(number) {
       else {
         wheelAngle = endWheel;
         wheel.style.transform = `rotate(${wheelAngle}deg)`;
-        orbit.style.inset = '15%'; orbit.style.transform = `rotate(${-360 * orbitTurns}deg)`;
+        orbit.style.inset = '17%'; orbit.style.transform = `rotate(${-360 * orbitTurns}deg)`;
         resolve();
       }
     };
@@ -218,10 +219,9 @@ async function spin() {
   renderBets();
 }
 
-function renderHistory(){ $('history').replaceChildren(...recentResults.map(({number,color})=>{const item=document.createElement('span');item.className=`history-chip ${color}`;item.textContent=String(number);return item;})); }
+function renderHistory(){ $('history').replaceChildren(...recentResults.map(({number,color})=>{const item=document.createElement('span');item.className=`last-number ${color}`;item.textContent=String(number);return item;})); }
 
 buildWheel();
-mountEmailAuthControls($('login'), $('status'));
 observeSharedAccount((current) => {
   account = current;
   if (stopBalance) stopBalance();
@@ -248,12 +248,7 @@ $('sound-toggle').addEventListener('click', () => {
   $('sound-toggle').setAttribute('aria-label', audioEnabled ? 'サウンドをミュート' : 'サウンドを有効化');
   $('sound-toggle').textContent = audioEnabled ? '♫' : '♪̸';
 });
-document.querySelectorAll('[data-bet]').forEach((button) => button.addEventListener('click', () => addBet(button.dataset.bet, button.textContent.trim(), button.dataset.number === undefined ? null : Number(button.dataset.number))));
-$('add-number').addEventListener('click', () => {
-  const number = Number($('number-input').value);
-  if (!Number.isInteger(number) || number < 0 || number > 36) { $('status').textContent = '0〜36の数字を指定してください。'; return; }
-  addBet('number', `数字 ${number}`, number);
-});
+document.querySelectorAll('[data-bet]').forEach((button) => button.addEventListener('click', () => addBet(button.dataset.bet, button.dataset.number === undefined ? button.textContent.trim() : `数字 ${button.dataset.number}`, button.dataset.number === undefined ? null : Number(button.dataset.number))));
 $('clear').addEventListener('click', () => { if (!spinning && !pendingRound) { bets = []; renderBets(); } });
 $('spin').addEventListener('click', spin);
 renderBets();
