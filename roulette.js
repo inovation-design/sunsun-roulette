@@ -12,6 +12,7 @@ let wheelAngle = 0;
 let audioEnabled = true, audioContext = null, lastTick = -1, lastTickAt = -Infinity;
 let pendingRound = null;
 const recentResults = [];
+const pocketHighlights = new Map();
 const POCKET_ORDER = [0,32,15,19,4,21,2,25,17,34,6,27,13,36,11,30,8,23,10,5,24,16,33,1,20,14,31,9,22,18,29,7,28,12,35,3,26];
 
 function polar(radius, angle) {
@@ -21,6 +22,7 @@ function polar(radius, angle) {
 
 function buildWheel() {
   const group = $('pockets');
+  const highlightGroup = $('bet-highlights');
   const board = $('bets');
   const step = 360 / 37;
   POCKET_ORDER.forEach((number, index) => {
@@ -32,6 +34,14 @@ function buildWheel() {
     path.setAttribute('d',`M ${x1} ${y1} A 194 194 0 0 1 ${x2} ${y2} L ${x3} ${y3} A 148 148 0 0 0 ${x4} ${y4} Z`);
     path.setAttribute('fill',color);path.setAttribute('stroke','#d6b36a');path.setAttribute('stroke-width','1.4');
     group.append(path);
+    const highlight = path.cloneNode();
+    highlight.setAttribute('fill', '#f6d77a55');
+    highlight.setAttribute('stroke', '#fff0a8');
+    highlight.setAttribute('stroke-width', '4');
+    highlight.setAttribute('filter', 'drop-shadow(0 0 4px #ffe8a0)');
+    highlight.setAttribute('display', 'none');
+    highlightGroup.append(highlight);
+    pocketHighlights.set(number, highlight);
     const [tx,ty]=polar(171,start+step/2);
     const label=document.createElementNS('http://www.w3.org/2000/svg','text');
     label.setAttribute('x',tx);label.setAttribute('y',ty);label.setAttribute('fill','#f1e6ca');label.setAttribute('font-size','12');label.setAttribute('font-family','Cinzel,serif');label.setAttribute('font-weight','700');label.setAttribute('text-anchor','middle');label.setAttribute('dominant-baseline','middle');label.setAttribute('transform',`rotate(${start+step/2} ${tx} ${ty})`);label.textContent=String(number);group.append(label);
@@ -49,6 +59,13 @@ function buildWheel() {
   }
 }
 
+function renderWheelHighlights() {
+  for (const [number, element] of pocketHighlights) {
+    const selected = bets.some((bet) => bet.type === 'number' && bet.number === number);
+    element.setAttribute('display', selected ? 'inline' : 'none');
+  }
+}
+
 function renderBets() {
   const sum = bets.reduce((total, bet) => total + bet.amount, 0);
   document.querySelectorAll('[data-bet]').forEach((button) => {
@@ -60,6 +77,7 @@ function renderBets() {
   $('bet-list').textContent = bets.length
     ? `${bets.map((bet) => `${bet.label} ${yen(bet.amount)}`).join(' ／ ')}　<strong>BET TOTAL ${yen(sum)}</strong>`
     : '賭けはまだありません';
+  renderWheelHighlights();
   $('spin').disabled = spinning || !account || balance === null || (!pendingRound && (!bets.length || sum > balance));
   $('spin').textContent = spinning ? 'THE WHEEL IS TURNING…' : pendingRound ? 'RETRY SETTLEMENT' : 'SPIN THE WHEEL';
   $('clear').disabled = spinning || Boolean(pendingRound);
