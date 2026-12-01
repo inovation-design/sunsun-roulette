@@ -89,8 +89,9 @@ function animateWheel(number) {
     const delta = (target - ((wheelAngle % 360 + 360) % 360) + 360) % 360;
     const startWheel = wheelAngle, endWheel = wheelAngle + 360 * 7 + delta;
     const duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 1200 : 14000;
-    const start = performance.now(), orbitTurns = 4;
-    orbit.style.transition = 'none'; orbit.style.inset = '11%'; orbit.style.transform = 'rotate(0deg)';
+    const start = performance.now(), orbitTurns = 4, ballStartAngle = -35;
+    const ballTravel = 360 * orbitTurns + ballStartAngle;
+    orbit.style.transition = 'none'; orbit.style.inset = '11%'; orbit.style.transform = `rotate(${ballStartAngle}deg)`;
     wheel.style.transition = 'none'; wheel.style.transform = `rotate(${startWheel}deg)`;
     void wheel.offsetWidth;
     lastTick = -1; lastTickAt = -Infinity;
@@ -100,10 +101,10 @@ function animateWheel(number) {
       const eased = 1 - Math.pow(1 - t, 4.2);
       const angle = startWheel + (endWheel - startWheel) * eased;
       wheel.style.transform = `rotate(${angle}deg)`;
-      // Start the ball on the same first frame as the wheel; there is no launch delay.
+      // Start beside the pointer so the ball is visible immediately, then travel back to the pocket.
       const ballT = t;
-      const ballEased = 1 - Math.pow(1 - ballT, 2.8);
-      orbit.style.transform = `rotate(${-360 * orbitTurns * ballEased}deg)`;
+      const ballEased = eased;
+      orbit.style.transform = `rotate(${ballStartAngle - ballTravel * ballEased}deg)`;
       orbit.style.inset = `${11 + Math.max(0, (ballT - 0.68) / 0.32) * 6}%`;
       const tick = Math.floor((angle - startWheel) / step);
       if (tick !== lastTick && t < 0.985 && now - lastTickAt >= 65) {
