@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101713">
+  <title>SUNSUN ROULETTE</title>
+  <style>
+    :root{color-scheme:dark;--bg:#101713;--panel:#19231d;--line:#38483d;--gold:#e4c77c;--text:#f4f0e5;--muted:#b5c0b7}*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -20%,#304638 0,transparent 55%),var(--bg);color:var(--text);font:15px system-ui,"Noto Sans JP",sans-serif}header,main,footer{width:min(1050px,calc(100% - 28px));margin:auto}header{height:64px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #ffffff18}.brand{color:var(--gold);font-weight:800;letter-spacing:.15em;text-decoration:none}header a:last-child{color:var(--muted);font-size:.85rem;text-decoration:none}main{padding:28px 0 48px}.eyebrow{color:var(--gold);font-size:.72rem;letter-spacing:.22em;font-weight:750}h1{font-size:clamp(1.8rem,5vw,2.8rem);margin:7px 0}.intro{color:var(--muted);line-height:1.65;margin:0 0 20px}.layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px}.table,.panel{border:1px solid var(--line);border-radius:16px;background:linear-gradient(145deg,#1e2c23,#141c17);padding:18px}.wheel{width:min(300px,72vw);aspect-ratio:1;margin:4px auto 18px;border:9px solid #b79550;border-radius:50%;background:repeating-conic-gradient(from -4.86deg,#174d34 0deg 9.73deg,#9b2729 9.73deg 19.46deg);display:grid;place-items:center;box-shadow:0 0 0 5px #382d18,0 12px 40px #0008}.wheel.spin{animation:spin 2.1s cubic-bezier(.08,.72,.12,1)}@keyframes spin{to{transform:rotate(1440deg)}}.result{width:42%;aspect-ratio:1;border:5px solid #c4a45c;border-radius:50%;display:grid;place-items:center;background:#101713;font-size:2.7rem;font-weight:850;box-shadow:0 0 25px #000}.result.red{color:#ff7979}.result.black{color:#e7e5dd}.result.green{color:#8ce1a2}.result-line{text-align:center;min-height:28px;color:var(--gold);font-weight:700}.balance{padding:12px;border-radius:11px;background:#0003;border:1px solid #ffffff12}.balance small{display:block;color:var(--muted)}.balance strong{display:block;margin-top:2px;font-size:1.4rem;color:var(--gold)}button,input{font:inherit}.primary,.secondary,.pick{color:var(--text);cursor:pointer}.primary{width:100%;padding:12px;border:0;border-radius:10px;background:linear-gradient(#e6cf91,#c3a75f);color:#1b1710;font-weight:850}.primary:disabled{opacity:.45;cursor:not-allowed}.secondary{border:1px solid #ffffff20;background:#111a14;border-radius:9px;padding:8px 11px}.amounts{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:9px 0}.amounts button{padding:8px 3px;font-size:.82rem}.amounts button[aria-pressed=true]{border-color:var(--gold);color:var(--gold);background:#4b3c1d}.bets{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}.pick{min-height:42px;border:1px solid #ffffff1b;background:#0f1712;border-radius:8px;padding:7px;font-size:.8rem}.pick:hover,.pick[aria-pressed=true]{border-color:var(--gold);background:#3e351e;color:#ffe8a6}.pick.redpick{color:#ff9999}.pick.greenpick{color:#99e1a6}.bet-list{min-height:44px;padding:8px 10px;margin:10px 0;border-radius:9px;background:#0003;color:var(--muted);font-size:.8rem;line-height:1.7}.status{min-height:2.6em;margin:10px 0 0;color:var(--muted);font-size:.8rem;line-height:1.5}.rules{margin-top:17px;color:var(--muted);font-size:.78rem;line-height:1.65}.roulette-auth{margin-top:12px}footer{padding:16px 0 28px;border-top:1px solid #ffffff18;color:var(--muted);font-size:.8rem}.sunsun-auth{margin-top:10px;padding:12px;border:1px solid #ffffff18;border-radius:12px;background:#0002}.sunsun-auth input{width:100%;margin:4px 0;padding:8px;background:#121a15;color:var(--text);border:1px solid #ffffff20;border-radius:7px}.sunsun-auth button{margin:4px;padding:6px 8px;background:#202b23;color:var(--text);border:1px solid #ffffff20;border-radius:7px}.sunsun-auth__error{color:#ffaaa0;font-size:.75rem}
+    @media(max-width:760px){header{height:56px}.layout{grid-template-columns:1fr}.table{padding:13px}.panel{padding:15px}.wheel{width:min(260px,66vw)}.bets{grid-template-columns:repeat(3,1fr)}}
+  </style>
+</head>
+<body>
+  <header><a class="brand" href="https://inovation-design.github.io/sunsun-game-lounge/">SUNSUN ROULETTE</a><a href="https://inovation-design.github.io/sunsun-game-lounge/?game=roulette">ラウンジへ戻る</a></header>
+  <main>
+    <div class="eyebrow">EUROPEAN · SINGLE ZERO</div>
+    <h1>ルーレット</h1>
+    <p class="intro">賭け方を選び、スピン。数字は0〜36、外側ベットは2倍、単数字は36倍払い戻しです。</p>
+    <div class="layout">
+      <section class="table" aria-label="ルーレットテーブル">
+        <div id="wheel" class="wheel"><div id="result" class="result green">?</div></div>
+        <div id="result-line" class="result-line" aria-live="polite">賭けを選んでスピンしてください</div>
+        <div class="rules">払い戻しは賭け金込みです。単数字は的中時36倍、ダースは3倍、赤／黒・偶／奇・1〜18／19〜36は2倍。0は緑で、外側ベットは外れます。最低10円・最高5,000円／回。</div>
+      </section>
+      <aside class="panel">
+        <div class="balance"><small>共通残高</small><strong id="balance">未接続</strong></div>
+        <button id="login" class="secondary" type="button" style="width:100%;margin-top:9px">Googleでログイン</button>
+        <div class="roulette-auth"></div>
+        <p id="status" class="status" role="status">賭けの精算には共通アカウントへのログインが必要です。</p>
+        <h2 style="font-size:1rem;margin:17px 0 5px">賭け額</h2>
+        <div class="amounts"><button class="secondary" data-amount="10">10円</button><button class="secondary" data-amount="50">50円</button><button class="secondary" data-amount="100">100円</button><button class="secondary" data-amount="500">500円</button></div>
+        <p style="font-size:.82rem;color:var(--muted);margin:0 0 6px">選択中：<strong id="selected-amount">10円</strong></p>
+        <h2 style="font-size:1rem;margin:14px 0 7px">賭け先</h2>
+        <div class="bets" id="bets">
+          <button class="pick redpick" data-bet="red">赤</button><button class="pick" data-bet="black">黒</button><button class="pick" data-bet="odd">奇数</button><button class="pick" data-bet="even">偶数</button><button class="pick" data-bet="low">1〜18</button><button class="pick" data-bet="high">19〜36</button><button class="pick" data-bet="dozen1">1st 12</button><button class="pick" data-bet="dozen2">2nd 12</button><button class="pick" data-bet="dozen3">3rd 12</button><button class="pick greenpick" data-bet="number" data-number="0">0</button>
+        </div>
+        <label for="number-input" style="display:block;margin-top:10px;font-size:.8rem;color:var(--muted)">単数字（0〜36）</label><div style="display:flex;gap:7px;margin-top:5px"><input id="number-input" type="number" min="0" max="36" value="17" style="width:90px;padding:8px;border-radius:8px;border:1px solid #ffffff20;background:#0f1712;color:var(--text)"><button id="add-number" class="secondary" type="button">数字に賭ける</button></div>
+        <div id="bet-list" class="bet-list">賭けはまだありません</div>
+        <button id="clear" class="secondary" type="button">賭けをクリア</button>
+        <button id="spin" class="primary" type="button" disabled>スピン</button>
+      </aside>
+    </div>
+  </main>
+  <footer>娯楽用の仮想円です。換金・現金賭博には対応していません。</footer>
+  <script type="module" src="./roulette.js"></script>
+</body>
+</html>
