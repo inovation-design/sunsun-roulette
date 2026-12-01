@@ -57,7 +57,8 @@ async function spin() {
   $('status').textContent = 'スピン中…';
   $('result-line').textContent = 'ルーレットが回っています';
   const result = new Uint32Array(1);
-  crypto.getRandomValues(result);
+  const rejectionLimit = Math.floor(0x100000000 / 37) * 37;
+  do { crypto.getRandomValues(result); } while (result[0] >= rejectionLimit);
   const number = result[0] % 37;
   const landedColor = number === 0 ? 'green' : RED.has(number) ? 'red' : 'black';
   const winning = bets.filter((bet) => wins(bet, number));
